@@ -253,6 +253,39 @@ export async function listClasses(user: CurrentUser, db: Db = getDb()): Promise<
   return rows;
 }
 
+/**
+ * PROD-DEPLOY FIX (not in the GitHub rebuild yet — merge back): the app
+ * had NO way to create a class — attendance and Hifz are class-scoped, so
+ * without a class neither could ever be used. Same role guard as students.
+ */
+export async function createClass(
+  user: CurrentUser,
+  raw: unknown,
+  db: Db = getDb(),
+): Promise<{ id: number }> {
+  assertCanEditStudents(user);
+  const parsed = z
+    .object({
+      name: z.string().trim().min(1, "درجے کا نام ضروری ہے۔").max(100),
+      section: z.string().trim().max(50).nullable().optional(),
+      ustadId: z.number().int().positive().nullable().optional(),
+    })
+    .safeParse(raw);
+  if (!parsed.success) {
+    throw new ServiceError(parsed.error.issues[0]?.message ?? "درجے کا ڈیٹا درست نہیں۔");
+  }
+  const [row] = await db
+    .insert(classes)
+    .values({
+      branchId: user.branchId,
+      name: parsed.data.name,
+      section: parsed.data.section ?? null,
+      ustadId: parsed.data.ustadId ?? null,
+    })
+    .returning({ id: classes.id });
+  return { id: row.id };
+}
+
 export interface StudentDetail extends StudentView {
   hifz: { sabaq: number; sabqi: number; manzil: number; total: number };
   attendanceThisMonth: number | null;
